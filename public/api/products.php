@@ -8,7 +8,8 @@ require_once __DIR__ . '/../../src/db.php';
 $pdo = db();
 $method = $_SERVER['REQUEST_METHOD'];
 
-function send(int $code, $data): void
+
+function send($code, $data)
 {
     http_response_code($code);
     echo json_encode($data);
@@ -17,20 +18,24 @@ function send(int $code, $data): void
 
 function getId()
 {
-    if (!isset($_GET['id'])) {
+    if (!isset($_GET['id']) || !ctype_digit($_GET['id'])) {
         return false;
     }
-    return filter_var($_GET['id'], FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+    $id = (int) $_GET['id'];
+    if ($id < 1) {
+        return false;
+    }
+    return $id;
 }
 
-function findProduct(PDO $pdo, int $id)
+function findProduct($pdo, $id)
 {
     $stmt = $pdo->prepare('SELECT * FROM products WHERE id = ?');
     $stmt->execute([$id]);
     return $stmt->fetch();
 }
 
-function readBody(): array
+function readBody()
 {
     $data = json_decode(file_get_contents('php://input'), true);
     if (!is_array($data)) {
@@ -39,19 +44,19 @@ function readBody(): array
     return $data;
 }
 
-function validate(array $data): array
+function validate($data)
 {
     $errors = [];
 
-    $name = $data['name'] ?? null;
+    $name = $data['name'] ?? '';
     if (!is_string($name) || trim($name) === '') {
         $errors['name'] = 'name is required';
-    } elseif (mb_strlen(trim($name)) > 100) {
+    } elseif (strlen(trim($name)) > 100) {
         $errors['name'] = 'name must be 1-100 characters';
     }
 
     $price = $data['price'] ?? null;
-    if (!is_int($price) && !is_float($price)) {
+    if (!is_numeric($price)) {
         $errors['price'] = 'price is required and must be a number';
     } elseif ($price < 0) {
         $errors['price'] = 'price must be 0 or more';
@@ -74,11 +79,10 @@ function validate(array $data): array
 if ($method === 'GET') {
     if (isset($_GET['id'])) {
         $id = getId();
-        $product = $id ? findProduct($pdo, $id) : false;
-        if (!$product) {
+        if (!$id || !findProduct($pdo, $id)) {
             send(404, ['error' => 'not found']);
         }
-        send(200, $product);
+        send(200, findProduct($pdo, $id));
     }
 
     $stmt = $pdo->prepare('SELECT * FROM products ORDER BY id');
@@ -92,7 +96,7 @@ if ($method === 'POST') {
     $stmt = $pdo->prepare('INSERT INTO products (name, price, stock) VALUES (?, ?, ?)');
     $stmt->execute([$p['name'], $p['price'], $p['stock']]);
 
-    $newId = (int) $pdo->lastInsertId();
+    $newId = $pdo->lastInsertId();
     send(201, findProduct($pdo, $newId));
 }
 
